@@ -1,6 +1,7 @@
 # After a change of a permanent branch (GIT_STRATEGY_EN.md sections 2, 13, 19): build and test its code once
 # (usually the Pull Request already did - then it takes seconds), keep the test package of dev and stage,
 # and after a change of main bring main into dev and stage, so Pull Requests into them show only their own files.
+# test comment 1
 name: Branch
 on:
   push:
