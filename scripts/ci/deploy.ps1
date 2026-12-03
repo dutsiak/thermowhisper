@@ -1,5 +1,5 @@
 # Deploy (section 19). $args[0] - environment: dev, stage or prod.
-# dev/stage: CI keeps the built MSIX as a workflow-run artifact (workflow Branch); nothing to do here.
+# dev/stage: CI keeps the built MSIX as a workflow-run artifact (workflow "Branch build and sync"); nothing to do here.
 # prod = publish the draft GitHub Release of $env:TAG (needs GH_TOKEN). Unsigned builds are refused.
 $ErrorActionPreference = 'Stop'
 $target = $args[0]
