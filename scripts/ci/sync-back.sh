@@ -42,6 +42,33 @@ start_build() {  # $1 - the branch
   fi
 }
 
+# GitHub does not recompute the diff of an open Pull Request when only its target branch gets main: a PR opened
+# before the sync keeps showing foreign files. Close and reopen makes GitHub compute it again (with the CI token no
+# workflow starts, the checks of the commit stay). Only for a PR that really shows a file git does not.
+refresh_prs() {  # $1 - the branch
+  github || return 0
+  git fetch -q --prune origin || return 0
+  prs=$(gh pr list --base "$1" --state open --limit 50 --json number,headRefOid,isCrossRepository \
+    --jq '.[] | select(.isCrossRepository == false) | "\(.number) \(.headRefOid)"') || return 0
+  while read -r number sha; do
+    [ -n "$number" ] && git cat-file -e "$sha^{commit}" 2>/dev/null || continue
+    [ "$(git merge-base --all "origin/$1" "$sha" | wc -l | tr -d ' ')" = 1 ] || continue   # several: a refresh cannot help
+    real=$(git -c core.quotepath=false diff --no-renames --name-only "origin/$1...$sha")
+    shown=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$number/files" --jq '.[].filename') || continue
+    [ -n "$shown" ] || continue
+    printf '%s\n' "$shown" | grep -qvxF -e "$real" || continue
+    gh pr close "$number" >/dev/null 2>&1 || { say "PR #$number shows an old diff and could not be refreshed: close and reopen it"; continue; }
+    if gh pr reopen "$number" >/dev/null 2>&1; then
+      say "PR #$number: its diff was out of date and is refreshed (closed and reopened)"
+      gh pr comment "$number" --body "main is now in $1; this PR was closed and reopened so that its diff shows only its own files. If it has no checks, close and reopen it once more by hand." >/dev/null 2>&1
+    else
+      err "PR #$number was closed to refresh its diff and could NOT be reopened: reopen it by hand"
+    fi
+  done <<PRS
+$prs
+PRS
+}
+
 sync_one() {  # $1 - the branch
   i=1
   while :; do
@@ -63,8 +90,7 @@ sync_one() {  # $1 - the branch
       [ "$(git rev-parse "$new^{tree}")" = "$(git rev-parse "$old^{tree}")" ] || start_build "$1"
       return
     fi
-    printf '%s
-' "$pushed" >&2
+    printf '%s\n' "$pushed" >&2
     case "$pushed" in                            # the CI token may not push a workflow file that is new in this repository
       *'refusing to allow a GitHub App to create or update workflow'*) conflict "$1" "both $1 and main changed a workflow file and the CI token may not push the merged result"; return ;;
     esac
@@ -75,6 +101,6 @@ sync_one() {  # $1 - the branch
 
 [ "$#" -gt 0 ] || { echo "sync-back: give the branches, for example: dev stage" >&2; exit 2; }
 for branch in "$@"; do
-  case "$branch" in dev|stage) sync_one "$branch" ;; *) err "only dev and stage can be synced, not '$branch'" ;; esac
+  case "$branch" in dev|stage) sync_one "$branch"; refresh_prs "$branch" ;; *) err "only dev and stage can be synced, not '$branch'" ;; esac
 done
 exit $failed

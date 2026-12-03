@@ -1,8 +1,6 @@
 # After a change of a permanent branch (GIT_STRATEGY_EN.md sections 2, 13, 19): build and test its code once
 # (usually the Pull Request already did - then it takes seconds), keep the test package of dev and stage,
 # and after a change of main bring main into dev and stage, so Pull Requests into them show only their own files.
-# test comment 1
-# test comment 2 (direct change of a workflow in main)
 name: Branch
 on:
   push:
@@ -66,7 +64,7 @@ jobs:
     needs: build
     if: ${{ !cancelled() && github.ref_name == 'main' }}
     runs-on: ubuntu-latest
-    permissions: { contents: write, actions: write, issues: write }   # push to dev/stage, start their build, report a conflict
+    permissions: { contents: write, actions: write, issues: write, pull-requests: write }   # push, start builds, issue, refresh PRs
     concurrency: { group: sync-main-into-dev-and-stage, cancel-in-progress: false }
     steps:
       - uses: actions/checkout@v7
