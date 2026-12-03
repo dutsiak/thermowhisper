@@ -1,4 +1,5 @@
 using Dummy;
+
 using Xunit;
 
 namespace Dummy.Tests;
