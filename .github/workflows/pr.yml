@@ -1,3 +1,4 @@
+# top comment direct in main
 # Checks of a Pull Request (GIT_STRATEGY_EN.md sections 13, 19). All logic is in scripts/ci/.
 # Rules (Linux, seconds) -> Build and test (Windows; Linux and seconds when this code was already built) -> AI review.
 name: PR
