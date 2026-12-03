@@ -1,0 +1,56 @@
+# One code (git tree) is built and tested once. A new build: lint, tests, test package, uploaded as build-<tree>.
+# An earlier build of the same code (scripts/ci/find-build.sh): nothing is built, its package is reused.
+name: Build and test
+description: Build and test the checked-out code, or reuse the earlier build of exactly this code
+inputs:
+  tree: { required: true, description: "git tree id of the checked-out code" }
+  built-in-run: { required: false, default: "", description: "run that already built this code; empty - build now" }
+  publish-as: { required: false, default: "", description: "also attach the test package to this run under this name" }
+  token: { required: true, description: "github.token (actions: read), to download the package of an earlier run" }
+runs:
+  using: composite
+  steps:
+    - if: inputs.built-in-run == ''
+      uses: ./.github/actions/setup-build
+    - if: inputs.built-in-run == ''
+      name: Lint
+      run: ./scripts/ci/lint.ps1
+      shell: pwsh
+    - if: inputs.built-in-run == ''
+      name: Build and unit tests
+      run: ./scripts/ci/test.ps1
+      shell: pwsh
+    - if: inputs.built-in-run == ''
+      name: Package (unsigned test build)
+      run: ./scripts/ci/build.ps1
+      shell: pwsh
+      env:
+        TAG: test
+        UNSIGNED_TEST: 'true'   # installable unsigned test build, docs/architecture.md section 10
+    # Uploaded only after everything above passed: the artifact is the proof that this code is built and tested.
+    - if: inputs.built-in-run == ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: build-${{ inputs.tree }}
+        path: dist/*.msix
+        retention-days: 14
+        if-no-files-found: error
+        overwrite: true
+    - if: inputs.built-in-run != ''
+      name: Reused an earlier build
+      run: echo "This code was already built and tested - [run ${{ inputs.built-in-run }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.built-in-run }}). Nothing is built again." | tee -a "$GITHUB_STEP_SUMMARY"
+      shell: bash
+    - if: inputs.built-in-run != '' && inputs.publish-as != ''
+      uses: actions/download-artifact@v8
+      with:
+        name: build-${{ inputs.tree }}
+        path: dist
+        run-id: ${{ inputs.built-in-run }}
+        github-token: ${{ inputs.token }}
+    - if: inputs.publish-as != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.publish-as }}
+        path: dist/*.msix
+        retention-days: 30
+        if-no-files-found: error

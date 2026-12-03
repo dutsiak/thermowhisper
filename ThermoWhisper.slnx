@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ThermoWhisper/ThermoWhisper.csproj" />
+  <Project Path="ThermoWhisper.Domain.Tests/ThermoWhisper.Domain.Tests.csproj" />
+</Solution>
