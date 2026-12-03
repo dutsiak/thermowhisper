@@ -1,0 +1,80 @@
+# After a change of a permanent branch (GIT_STRATEGY_EN.md sections 2, 13, 19): build and test its code once
+# (usually the Pull Request already did - then it takes seconds), keep the test package of dev and stage,
+# and after a change of main bring main into dev and stage, so Pull Requests into them show only their own files.
+name: Branch
+on:
+  push:
+    branches: [main, dev, stage, 'release/**']
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: "Build again even if this code was already built"
+        type: boolean
+        default: false
+
+permissions: { contents: read }
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  find:
+    name: Was this code already built?
+    runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }
+    outputs:
+      tree: ${{ steps.code.outputs.tree }}
+      run: ${{ steps.code.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Tests of the CI scripts
+        run: sh scripts/ci/test-scripts.sh
+      - id: code
+        name: Look for an earlier build of this code
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          sh scripts/ci/find-build.sh "$tree" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_BUILD: ${{ inputs.rebuild }}
+
+  build:
+    name: Build and test
+    needs: find
+    runs-on: ${{ needs.find.outputs.run == '' && 'windows-latest' || 'ubuntu-latest' }}
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@v7
+        with: { lfs: "${{ needs.find.outputs.run == '' }}" }
+      - uses: ./.github/actions/build-and-test
+        with:
+          tree: ${{ needs.find.outputs.tree }}
+          built-in-run: ${{ needs.find.outputs.run }}
+          token: ${{ github.token }}
+          # Test package of dev and stage: Actions -> this run -> Artifacts (docs/architecture.md section 10).
+          publish-as: ${{ (github.ref_name == 'dev' || github.ref_name == 'stage') && format('ThermoWhisper-{0}-{1}-unsigned-test', github.ref_name, github.run_number) || '' }}
+
+  sync:
+    name: Bring main into dev and stage
+    # After the build of main on purpose: dev and stage can then reuse it. Also when that build failed:
+    # main is production code, dev and stage must contain it, and their own run shows the failure.
+    needs: build
+    if: ${{ !cancelled() && github.ref_name == 'main' }}
+    runs-on: ubuntu-latest
+    permissions: { contents: write, actions: write, issues: write, pull-requests: write }   # push, start builds, issue, refresh PRs
+    concurrency: { group: sync-main-into-dev-and-stage, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+        env:
+          GIT_LFS_SKIP_SMUDGE: 1
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          sh scripts/ci/sync-back.sh dev stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSIGNEE: ${{ vars.PR_ASSIGNEE || github.actor }}

@@ -1,0 +1,120 @@
+# Checks of a Pull Request (GIT_STRATEGY_EN.md sections 13, 19). All logic is in scripts/ci/.
+# Rules (Linux, seconds) -> Build and test (Windows; Linux and seconds when this code was already built) -> AI review.
+name: PR
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]   # edited: a fixed title or a new target branch is checked again
+
+# One run per PR. A new push cancels the older run; an edit of the title or text waits for it and then reuses its build.
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: ${{ github.event.action != 'edited' }}
+
+permissions: { contents: read }
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  rules:
+    name: Rules (into ${{ github.base_ref }})
+    runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }
+    outputs:
+      tree: ${{ steps.code.outputs.tree }}
+      run: ${{ steps.code.outputs.run }}
+    env:                              # data of the PR goes only through the environment, never into the command text
+      BASE: ${{ github.base_ref }}
+      HEAD_REF: ${{ github.head_ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      TITLE: ${{ github.event.pull_request.title }}
+      BODY: ${{ github.event.pull_request.body }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Title, branch name and target branch fit together
+        run: sh scripts/ci/check-pr-rules.sh "$HEAD_REF" "$BASE" "$TITLE"
+      - name: Branch was created from main
+        if: ${{ !cancelled() }}
+        run: sh scripts/ci/check-base.sh "$BASE" "$HEAD_REF" "$HEAD_SHA"
+      - name: Commit titles carry the task ID
+        if: ${{ !cancelled() }}
+        run: sh scripts/ci/check-commit-ids.sh "$BASE" "$HEAD_REF" "$HEAD_SHA"
+      - name: Commit authors are allowed
+        if: ${{ !cancelled() }}
+        run: sh scripts/ci/check-authors.sh "origin/$BASE"
+      - name: No tool attribution in commit messages
+        if: ${{ !cancelled() }}
+        run: sh scripts/ci/check-attribution.sh commits "$BASE" "$HEAD_SHA"
+      - name: No tool attribution in the PR title and text
+        if: ${{ !cancelled() }}
+        run: sh scripts/ci/check-attribution.sh text
+      - name: Already passed the previous stage (dev before stage, stage before main)
+        if: ${{ !cancelled() && (github.base_ref == 'stage' || github.base_ref == 'main') }}
+        run: sh scripts/ci/check-promoted.sh "$BASE" "$HEAD_REF" "$HEAD_SHA"
+      - name: Warning if the diff may show files of other tasks
+        if: ${{ !cancelled() && (github.base_ref == 'dev' || github.base_ref == 'stage') && github.head_ref != 'main' }}
+        run: sh scripts/ci/check-noise.sh "origin/$BASE" "$HEAD_SHA"
+      - name: Tests of the CI scripts
+        if: ${{ !cancelled() }}
+        run: sh scripts/ci/test-scripts.sh
+      - name: Was this code already built and tested?
+        id: code
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          sh scripts/ci/find-build.sh "$tree" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    name: Build and test   # no expression here: GitHub does not fill it in for a skipped job
+    needs: rules
+    runs-on: ${{ needs.rules.outputs.run == '' && 'windows-latest' || 'ubuntu-latest' }}
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@v7
+        with: { lfs: "${{ needs.rules.outputs.run == '' }}" }
+      - uses: ./.github/actions/build-and-test
+        with:
+          tree: ${{ needs.rules.outputs.tree }}
+          built-in-run: ${{ needs.rules.outputs.run }}
+          token: ${{ github.token }}
+
+  review:
+    name: AI review
+    # Only where new code first reaches a permanent branch. Fork PRs get no secrets.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != 'main' && (github.base_ref == 'dev' || startsWith(github.base_ref, 'release/') || startsWith(github.head_ref, 'chore/Merge-'))
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pull-requests: write }
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      # The same head is reviewed once: the comment ends with a marker that a re-run or a reopened PR finds.
+      - id: seen
+        name: Is this commit already reviewed?
+        run: bash scripts/ci/review-seen.sh "$PR" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.seen.outputs.skip != 'true'
+        name: Install the reviewer
+        run: npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+        env:
+          CLAUDE_CODE_VERSION: '2.1.316'   # the only place of the Claude Code version (git-cliff: scripts/versions.env)
+      - if: steps.seen.outputs.skip != 'true'
+        name: Review the diff and comment
+        run: |
+          bash scripts/ci/review-rulings.sh "$PR" > rulings.txt
+          bash scripts/ci/review.sh "origin/$BASE" "$TITLE" rulings.txt > review.md
+          printf '\n<!-- reviewed: %s -->\n' "$HEAD_SHA" >> review.md
+          gh pr comment "$PR" --body-file review.md
+        env:
+          BASE: ${{ github.base_ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+          GH_TOKEN: ${{ github.token }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
