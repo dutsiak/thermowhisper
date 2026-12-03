@@ -4,6 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 failed=0
 for t in ci/*-test.sh release/test-changelog.sh; do
+  [ -f "$t" ] || continue   # no such test in this project
   sh "$t" || { echo "FAILED: scripts/$t"; failed=1; }
 done
 exit $failed
