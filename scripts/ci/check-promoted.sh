@@ -20,7 +20,7 @@ git rev-parse --verify -q "origin/$prev" >/dev/null || { echo "check-promoted: b
 #                and it is already in production (for a PR into main this is also the target branch itself).
 new=$(git log --oneline --no-merges "$3" "^origin/$prev" ^origin/main)
 if [ -n "$new" ]; then
-  echo "check-promoted: these commits have not passed $prev yet - first merge the branch $2 into $prev (section 13):" >&2
+  echo "check-promoted: these commits have not passed $prev yet. Merge the Pull Request of $2 into $prev first, then re-run this job (section 13). Open a Pull Request into $1 only after that:" >&2
   echo "$new" >&2
   exit 1
 fi

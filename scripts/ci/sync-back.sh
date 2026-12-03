@@ -12,7 +12,10 @@ say() { echo "sync-back: $*"; [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "- $*" >
 err() { say "$*" >&2; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::sync-back: $*"; failed=1; }
 
 issue_title() { echo "Sync main into $1 needs a person"; }
-open_issue() { gh issue list --state open --limit 200 --json number,title --jq ".[] | select(.title == \"$(issue_title "$1")\") | .number" | head -n 1; }
+open_issue() {   # the number of the open issue of branch $1 (only one opened by the CI itself), or nothing
+  gh issue list --state open --author "app/github-actions" --limit 100 --json number,title \
+    --jq "map(select(.title == \"$(issue_title "$1")\")) | .[0].number // empty"
+}
 
 conflict() {  # $1 - the branch, $2 - why. An issue, not a Pull Request: "Resolve conflicts" on a PR main -> dev would merge dev INTO main.
   err "main cannot be merged into $1 automatically: $2. A person or an agent merges it (section 2 of GIT STRATEGY)."
@@ -36,7 +39,7 @@ done_issue() {  # $1 - the branch holds main: close its open issue, if any
 
 start_build() {  # $1 - the branch
   if github; then
-    if gh workflow run branch.yml --ref "$1"; then say "$1: files changed, its build is started"; else err "$1: synced, but its build could not be started"; fi
+    if gh workflow run branch.yml --ref "$1"; then say "$1: files changed, its build is started"; else err "$1: synced, but its build was not started. Start it: gh workflow run branch.yml --ref $1"; fi
   else
     say "$1: files changed - run the build and tests of $1"
   fi
@@ -57,10 +60,10 @@ refresh_prs() {  # $1 - the branch
     shown=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$number/files" --jq '.[].filename') || continue
     [ -n "$shown" ] || continue
     printf '%s\n' "$shown" | grep -qvxF -e "$real" || continue
+    gh pr comment "$number" --body "main is now in $1; this PR is closed and reopened by the CI so that its diff shows only its own files. If it stays closed, or has no checks, close and reopen it by hand." >/dev/null 2>&1
     gh pr close "$number" >/dev/null 2>&1 || { say "PR #$number shows an old diff and could not be refreshed: close and reopen it"; continue; }
     if gh pr reopen "$number" >/dev/null 2>&1; then
       say "PR #$number: its diff was out of date and is refreshed (closed and reopened)"
-      gh pr comment "$number" --body "main is now in $1; this PR was closed and reopened so that its diff shows only its own files. If it has no checks, close and reopen it once more by hand." >/dev/null 2>&1
     else
       err "PR #$number was closed to refresh its diff and could NOT be reopened: reopen it by hand"
     fi

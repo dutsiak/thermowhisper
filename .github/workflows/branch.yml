@@ -1,7 +1,7 @@
 # After a change of a permanent branch (GIT_STRATEGY_EN.md sections 2, 13, 19): build and test its code once
 # (usually the Pull Request already did - then it takes seconds), keep the test package of dev and stage,
-# and after a change of main bring main into dev and stage, so Pull Requests into them show only their own files.
-name: Branch
+# and keep main inside dev and stage, so Pull Requests into them show only their own files.
+name: Branch build and sync
 on:
   push:
     branches: [main, dev, stage, 'release/**']
@@ -22,6 +22,7 @@ jobs:
   find:
     name: Was this code already built?
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions: { contents: read, actions: read }
     outputs:
       tree: ${{ steps.code.outputs.tree }}
@@ -29,8 +30,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - name: Tests of the CI scripts
-        run: sh scripts/ci/test-scripts.sh
       - id: code
         name: Look for an earlier build of this code
         run: |
@@ -40,10 +39,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE_BUILD: ${{ inputs.rebuild }}
+      - name: Tests of the CI scripts (new code only)
+        if: steps.code.outputs.run == ''
+        run: sh scripts/ci/test-scripts.sh
 
   build:
     name: Build and test
     needs: find
+    timeout-minutes: 30
     runs-on: ${{ needs.find.outputs.run == '' && 'windows-latest' || 'ubuntu-latest' }}
     permissions: { contents: read, actions: read }
     steps:
@@ -58,12 +61,14 @@ jobs:
           publish-as: ${{ (github.ref_name == 'dev' || github.ref_name == 'stage') && format('ThermoWhisper-{0}-{1}-unsigned-test', github.ref_name, github.run_number) || '' }}
 
   sync:
-    name: Bring main into dev and stage
-    # After the build of main on purpose: dev and stage can then reuse it. Also when that build failed:
-    # main is production code, dev and stage must contain it, and their own run shows the failure.
-    needs: build
-    if: ${{ !cancelled() && github.ref_name == 'main' }}
+    name: Keep main inside dev and stage
+    # After the build on purpose: dev and stage can then reuse the build of main. Also when that build failed:
+    # main is production code, dev and stage must contain it. On dev and stage it is usually a no-op; it closes
+    # the "needs a person" issue and refreshes old PR diffs after a merge by hand.
+    needs: [find, build]
+    if: ${{ !cancelled() && needs.find.result == 'success' && (github.ref_name == 'main' || github.ref_name == 'dev' || github.ref_name == 'stage') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions: { contents: write, actions: write, issues: write, pull-requests: write }   # push, start builds, issue, refresh PRs
     concurrency: { group: sync-main-into-dev-and-stage, cancel-in-progress: false }
     steps:
