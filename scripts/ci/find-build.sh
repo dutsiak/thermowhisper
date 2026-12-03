@@ -6,11 +6,13 @@
 # Prints run=<id of the run that built it> or run= (build it). FORCE_BUILD=true - always run=.
 # A run is trusted only if it is of this repository (not a fork), of pr.yml or branch.yml, and
 # - it ran on main, dev or stage (merged code), or
-# - its head commit is part of the history of the checked-out code (so a task branch cannot offer a build
-#   for code it is not part of).
+# - its head commit is the checked-out commit or a direct parent of it (the PR head that is being checked or
+#   was just merged). An older commit of a branch cannot offer a build: it could have faked one and reverted that.
 # Any problem means "build it".
 case "$1" in ''|*[!0-9a-f]*) echo "find-build: bad tree id" >&2; exit 2 ;; esac
 none() { echo "find-build: $1" >&2; echo "run="; exit 0; }
+near=" $(git rev-list --parents -n 1 HEAD 2>/dev/null) "        # the checked-out commit and its parents
+is_near() { case "$near" in *" $1 "*) return 0 ;; esac; return 1; }
 [ "${FORCE_BUILD:-}" != true ] || none "a new build is requested"
 list=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=build-$1&per_page=30" \
   --jq '.artifacts[] | "\(.workflow_run.id) \(.expired) \(.workflow_run.repository_id) \(.workflow_run.head_repository_id) \(.workflow_run.head_sha)"') \
@@ -22,11 +24,11 @@ while read -r run expired repo head sha; do
 $info
 INFO
   case "${path%%@*}" in
-    .github/workflows/pr.yml) git merge-base --is-ancestor "$sha" HEAD 2>/dev/null || continue ;;
+    .github/workflows/pr.yml) is_near "$sha" || continue ;;
     .github/workflows/branch.yml)
       case "$event $branch" in
         'push main'|'push dev'|'push stage'|'workflow_dispatch main'|'workflow_dispatch dev'|'workflow_dispatch stage') ;;
-        *) git merge-base --is-ancestor "$sha" HEAD 2>/dev/null || continue ;;
+        *) is_near "$sha" || continue ;;
       esac ;;
     *) continue ;;
   esac

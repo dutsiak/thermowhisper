@@ -8,6 +8,7 @@ jobs:
   prepare:
     name: Changelog and version
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v7
@@ -17,3 +18,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           sh scripts/release/prepare-release.sh
           git push
+          echo "CHANGELOG.md and the version are in the branch. Open the Pull Request into main now (not earlier: a push by CI starts no checks)." >> "$GITHUB_STEP_SUMMARY"
