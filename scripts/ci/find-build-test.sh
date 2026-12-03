@@ -19,7 +19,7 @@ git init -q -b main "$tmp/r" && cd "$tmp/r" || exit 1
 git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git commit -q --allow-empty -m one; in=$(git rev-parse HEAD)
 git switch -q -c other; git commit -q --allow-empty -m other; out=$(git rev-parse HEAD)
-git switch -q main; git commit -q --allow-empty -m two
+git switch -q main; git commit -q --allow-empty -m two; old=$in; git commit -q --allow-empty -m three; in=$(git rev-parse HEAD~1)
 check() {   # $1 - case, $2 - expected output
   got=$(sh "$dir/find-build.sh" abc123 2>/dev/null)
   [ "$got" = "$2" ] || { echo "FAIL: $1: expected '$2', got '$got'"; failed=1; }
@@ -33,6 +33,8 @@ echo "11 true 1 1 $in" > "$STUB_LIST";                  check "expired" "run="
 echo "11 false 1 2 $in" > "$STUB_LIST";                 check "artifact of a fork" "run="
 echo "66 false 1 1 $in" > "$STUB_LIST";                 check "another workflow" "run="
 echo "11 false 1 1 $out" > "$STUB_LIST";                check "a branch that is not part of this code" "run="
+echo "11 false 1 1 $old" > "$STUB_LIST";                check "an older commit of the history" "run="
+echo "11 false 1 1 $(git rev-parse HEAD)" > "$STUB_LIST"; check "the checked-out commit itself" "run=11"
 echo "11 false 1 1 0123456789012345678901234567890123456789" > "$STUB_LIST"; check "unknown commit" "run="
 printf '11 true 1 1 %s\n22 false 1 2 %s\n66 false 1 1 %s\n33 false 1 1 %s\n' "$in" "$in" "$in" "$in" > "$STUB_LIST"; check "the first good one" "run=33"
 export STUB_EVENT STUB_BRANCH
