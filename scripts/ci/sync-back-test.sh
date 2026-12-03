@@ -92,6 +92,14 @@ check "race: exit" "$code" 0
 check "race: main in dev" "$(contains_main dev)" yes
 check "race: the other push is kept" "$(git -C "$tmp/origin.git" merge-base --is-ancestor waiting dev && echo yes || echo no)" yes
 
+# the platform refuses a push with a new version of a workflow file: no retries, an issue
+setup; task t1 a.txt a; git switch -q -C f origin/main; commit f.txt f; git push -q origin f:main
+printf '#!/bin/sh
+echo "refusing to allow a GitHub App to create or update workflow x without workflows permission" >&2; echo x >> tried; exit 1
+' > "$tmp/origin.git/hooks/pre-receive"; chmod +x "$tmp/origin.git/hooks/pre-receive"; run dev
+check "workflow refused: exit" "$code" 1; has "workflow refused: issue" "issue create" "$GH_LOG"
+check "workflow refused: one try" "$(wc -l < "$tmp/origin.git/tried" | tr -d ' ')" 1
+
 setup; git push -q origin :stage; git switch -q -C f origin/main; commit f.txt f; git push -q origin f:main; run dev stage
 check "missing branch: exit" "$code" 0; has "missing branch" "stage: no such branch" "$tmp/log"
 run main; check "main is refused: exit" "$code" 1

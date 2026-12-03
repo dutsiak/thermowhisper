@@ -14,12 +14,12 @@ err() { say "$*" >&2; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::sync-back: 
 issue_title() { echo "Sync main into $1 needs a person"; }
 open_issue() { gh issue list --state open --limit 200 --json number,title --jq ".[] | select(.title == \"$(issue_title "$1")\") | .number" | head -n 1; }
 
-conflict() {  # $1 - the branch. An issue, not a Pull Request: "Resolve conflicts" on a PR main -> dev would merge dev INTO main.
-  err "main cannot be merged into $1 without conflicts. A person or an agent merges it (section 2 of GIT STRATEGY)."
+conflict() {  # $1 - the branch, $2 - why. An issue, not a Pull Request: "Resolve conflicts" on a PR main -> dev would merge dev INTO main.
+  err "main cannot be merged into $1 automatically: $2. A person or an agent merges it (section 2 of GIT STRATEGY)."
   github || return 0
   number=$(open_issue "$1") || return 0
   if [ -n "$number" ]; then say "$1: the issue #$number is already open"; return 0; fi
-  url=$(gh issue create --title "$(issue_title "$1")" --body "main cannot be merged into $1 automatically: there is a conflict.
+  url=$(gh issue create --title "$(issue_title "$1")" --body "main cannot be merged into $1 automatically: $2.
 A person, on the computer:  git switch $1; git pull --ff-only; git merge origin/main -m \"Merge main into $1\"  (resolve, build, test), git push.
 An AI agent: the branch chore/Sync-main-into-$1-vX.Y.Z and a Pull Request into $1 (section 2 of GIT STRATEGY).
 Never open a Pull Request from main for this: resolving the conflict on the web page would put $1 into main.
@@ -53,16 +53,21 @@ sync_one() {  # $1 - the branch
       new=$main                                   # fast-forward
     else
       out=$(git merge-tree --write-tree "$old" "$main"); code=$?
-      if [ "$code" = 1 ]; then conflict "$1"; return; fi
+      if [ "$code" = 1 ]; then conflict "$1" "there is a merge conflict"; return; fi
       [ "$code" = 0 ] || { err "$1: git merge-tree failed (git 2.38 or newer is needed)"; return; }
       new=$(git commit-tree "$(printf '%s\n' "$out" | head -n 1)" -p "$old" -p "$main" -m "Merge main into $1") || { err "$1: cannot create the merge commit"; return; }
     fi
-    if git push -q origin "$new:refs/heads/$1"; then
+    if pushed=$(git push -q origin "$new:refs/heads/$1" 2>&1); then
       say "$1: main merged in"
       done_issue "$1"
       [ "$(git rev-parse "$new^{tree}")" = "$(git rev-parse "$old^{tree}")" ] || start_build "$1"
       return
     fi
+    printf '%s
+' "$pushed" >&2
+    case "$pushed" in                            # the CI token may not push a workflow file that is new in this repository
+      *'refusing to allow a GitHub App to create or update workflow'*) conflict "$1" "both $1 and main changed a workflow file and the CI token may not push the merged result"; return ;;
+    esac
     if [ "$i" -ge "$tries" ]; then err "$1: push failed $tries times (see the message of git above)"; return; fi
     i=$((i + 1)); sleep "${SYNC_PAUSE:-5}"        # somebody pushed meanwhile: fetch and merge again
   done
