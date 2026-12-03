@@ -13,6 +13,7 @@ err() { say "$*" >&2; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::sync-back: 
 
 issue_title() { echo "Sync main into $1 needs a person"; }
 open_issue() {   # the number of the open issue of branch $1 (only one opened by the CI itself), or nothing
+  # "app/github-actions" is how `gh --json author` names the CI bot; `gh issue list --author` does not find it
   gh issue list --state open --limit 100 --json number,title,author \
     --jq "map(select(.author.login == \"app/github-actions\" and .title == \"$(issue_title "$1")\")) | .[0].number // empty"
 }
@@ -60,8 +61,9 @@ refresh_prs() {  # $1 - the branch
     shown=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$number/files" --jq '.[].filename') || continue
     [ -n "$shown" ] || continue
     printf '%s\n' "$shown" | grep -qvxF -e "$real" || continue
-    gh pr comment "$number" --body "main is now in $1; this PR is closed and reopened by the CI so that its diff shows only its own files. If it stays closed, or has no checks, close and reopen it by hand." >/dev/null 2>&1
     gh pr close "$number" >/dev/null 2>&1 || { say "PR #$number shows an old diff and could not be refreshed: close and reopen it"; continue; }
+    # the comment comes after the close (never a false one) and before the reopen (it is there if the reopen is lost)
+    gh pr comment "$number" --body "main is now in $1; the CI closes and reopens this PR so that its diff shows only its own files. If it stays closed, or has no checks, close and reopen it by hand." >/dev/null 2>&1
     if gh pr reopen "$number" >/dev/null 2>&1; then
       say "PR #$number: its diff was out of date and is refreshed (closed and reopened)"
     else
