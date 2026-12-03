@@ -1,7 +1,7 @@
 #!/bin/sh
 # Sync: keeps the rule "dev and stage always contain main" (section 2 of GIT STRATEGY). While it holds, a task branch
 # created from main shows only its own files in a Pull Request into dev or stage.
-# Usage (a clone with a remote `origin`, git 2.38 or newer): sh scripts/ci/sync-back.sh dev stage
+# Usage (a clone with a remote `origin`, git 2.38 or newer): sh scripts/ci/sync-back.sh dev stage   (or one of them)
 # For each branch: nothing if main is already in it; otherwise main is merged into it and pushed. Nothing is checked out.
 # On GitHub (gh, GH_TOKEN, GITHUB_REPOSITORY): if the merge changed files, the build of that branch is started;
 # on a conflict an issue is opened (ASSIGNEE - optional) and closed by the next successful sync. Exit 1 if any branch was not synced.
@@ -13,8 +13,8 @@ err() { say "$*" >&2; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::sync-back: 
 
 issue_title() { echo "Sync main into $1 needs a person"; }
 open_issue() {   # the number of the open issue of branch $1 (only one opened by the CI itself), or nothing
-  gh issue list --state open --author "app/github-actions" --limit 100 --json number,title \
-    --jq "map(select(.title == \"$(issue_title "$1")\")) | .[0].number // empty"
+  gh issue list --state open --limit 100 --json number,title,author \
+    --jq "map(select(.author.login == \"app/github-actions\" and .title == \"$(issue_title "$1")\")) | .[0].number // empty"
 }
 
 conflict() {  # $1 - the branch, $2 - why. An issue, not a Pull Request: "Resolve conflicts" on a PR main -> dev would merge dev INTO main.

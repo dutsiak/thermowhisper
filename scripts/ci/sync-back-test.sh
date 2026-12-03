@@ -69,6 +69,7 @@ before=$(git -C "$tmp/origin.git" rev-parse dev); ASSIGNEE=somebody; export ASSI
 check "conflict: exit" "$code" 1
 check "conflict: dev untouched" "$(git -C "$tmp/origin.git" rev-parse dev)" "$before"
 check "conflict: stage synced" "$(contains_main stage)" yes
+has "conflict: only issues of the CI count" '.author.login == "app/github-actions"' "$GH_LOG"
 has "conflict: issue opened" "issue create --title Sync main into dev needs a person" "$GH_LOG"
 hasnot "conflict: no Pull Request" "pr create" "$GH_LOG"
 has "conflict: assignee" "--add-assignee somebody" "$GH_LOG"

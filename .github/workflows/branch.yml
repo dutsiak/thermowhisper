@@ -63,14 +63,14 @@ jobs:
   sync:
     name: Keep main inside dev and stage
     # After the build on purpose: dev and stage can then reuse the build of main. Also when that build failed:
-    # main is production code, dev and stage must contain it. On dev and stage it is usually a no-op; it closes
-    # the "needs a person" issue and refreshes old PR diffs after a merge by hand.
+    # main is production code, dev and stage must contain it. A run of main syncs both; a run of dev or stage
+    # only itself (usually a no-op; it closes the "needs a person" issue and refreshes old PR diffs after a merge by hand).
     needs: [find, build]
-    if: ${{ !cancelled() && needs.find.result == 'success' && (github.ref_name == 'main' || github.ref_name == 'dev' || github.ref_name == 'stage') }}
+    if: ${{ !cancelled() && (github.ref_name == 'main' || github.ref_name == 'dev' || github.ref_name == 'stage') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: { contents: write, actions: write, issues: write, pull-requests: write }   # push, start builds, issue, refresh PRs
-    concurrency: { group: sync-main-into-dev-and-stage, cancel-in-progress: false }
+    concurrency: { group: sync-main-into-dev-and-stage, cancel-in-progress: false, queue: max }   # no waiting sync is dropped
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
@@ -79,7 +79,8 @@ jobs:
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          sh scripts/ci/sync-back.sh dev stage
+          sh scripts/ci/sync-back.sh $TARGETS
         env:
+          TARGETS: ${{ github.ref_name == 'main' && 'dev stage' || github.ref_name }}
           GH_TOKEN: ${{ github.token }}
           ASSIGNEE: ${{ vars.PR_ASSIGNEE || github.actor }}
