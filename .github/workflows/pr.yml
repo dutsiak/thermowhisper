@@ -1,6 +1,6 @@
 # Checks of a Pull Request (GIT_STRATEGY_EN.md sections 13, 19). All logic is in scripts/ci/.
 # Rules (Linux, seconds) -> Build and test (Windows; Linux and seconds when this code was already built) -> AI review.
-name: PR
+name: Pull request checks
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]   # edited: a fixed title or a new target branch is checked again
@@ -20,6 +20,7 @@ jobs:
   rules:
     name: Rules (into ${{ github.base_ref }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions: { contents: read, actions: read }
     outputs:
       tree: ${{ steps.code.outputs.tree }}
@@ -54,7 +55,7 @@ jobs:
         if: ${{ !cancelled() && (github.base_ref == 'stage' || github.base_ref == 'main') }}
         run: sh scripts/ci/check-promoted.sh "$BASE" "$HEAD_REF" "$HEAD_SHA"
       - name: Warning if the diff may show files of other tasks
-        if: ${{ !cancelled() && (github.base_ref == 'dev' || github.base_ref == 'stage') && github.head_ref != 'main' }}
+        if: ${{ !cancelled() && (github.base_ref == 'dev' || github.base_ref == 'stage') && github.head_ref != 'main' && !startsWith(github.head_ref, 'chore/Sync-') && !startsWith(github.head_ref, 'chore/Merge-') }}
         run: sh scripts/ci/check-noise.sh "origin/$BASE" "$HEAD_SHA"
       - name: Tests of the CI scripts
         if: ${{ !cancelled() }}
@@ -71,6 +72,7 @@ jobs:
   build:
     name: Build and test   # no expression here: GitHub does not fill it in for a skipped job
     needs: rules
+    timeout-minutes: 30
     runs-on: ${{ needs.rules.outputs.run == '' && 'windows-latest' || 'ubuntu-latest' }}
     permissions: { contents: read, actions: read }
     steps:
@@ -88,6 +90,7 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != 'main' && (github.base_ref == 'dev' || startsWith(github.base_ref, 'release/') || startsWith(github.head_ref, 'chore/Merge-'))
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions: { contents: read, pull-requests: write }
     env:
       PR: ${{ github.event.pull_request.number }}
