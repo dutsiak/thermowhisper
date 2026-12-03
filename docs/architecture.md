@@ -131,7 +131,7 @@ Commands (UC = `docs/product.md`). Every write goes through `ApplyCpuLimit`: ref
 
 ## 10. Test builds (dev / stage)
 Tell the PO when a test build is ready. Each tested code gets one unsigned **test** MSIX; the run of `dev` / `stage` keeps it.
-- Download: Actions -> workflow "Branch" -> the newest run of `dev` or `stage` that has Artifacts ->
+- Download: Actions -> workflow "Branch build and sync" -> the newest run of `dev` or `stage` that has Artifacts ->
   `ThermoWhisper-<branch>-<run>-unsigned-test` (zip with the .msix). Needs GitHub sign-in; kept 30 days.
 - Install (Windows 11 only, no double-click), PowerShell **as administrator**: `Add-AppxPackage -Path .\<file>.msix -AllowUnsigned`.
 - Why it installs: for these builds only, `scripts/ci/build.ps1` (`UNSIGNED_TEST=true`) appends Microsoft's test marker
