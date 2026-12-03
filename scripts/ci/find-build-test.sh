@@ -9,8 +9,8 @@ cat > "$tmp/gh" <<'STUB'
 #!/bin/sh
 case "$2" in
   */artifacts*) [ -z "$STUB_FAIL" ] || exit 1; cat "$STUB_LIST" ;;
-  */runs/66) echo .github/workflows/other.yml ;;
-  */runs/*) echo "$STUB_PATH" ;;
+  */runs/66) echo ".github/workflows/other.yml push main" ;;
+  */runs/*) echo "$STUB_PATH ${STUB_EVENT:-pull_request} ${STUB_BRANCH:-feat/x}" ;;
 esac
 STUB
 chmod +x "$tmp/gh"
@@ -35,6 +35,12 @@ echo "66 false 1 1 $in" > "$STUB_LIST";                 check "another workflow"
 echo "11 false 1 1 $out" > "$STUB_LIST";                check "a branch that is not part of this code" "run="
 echo "11 false 1 1 0123456789012345678901234567890123456789" > "$STUB_LIST"; check "unknown commit" "run="
 printf '11 true 1 1 %s\n22 false 1 2 %s\n66 false 1 1 %s\n33 false 1 1 %s\n' "$in" "$in" "$in" "$in" > "$STUB_LIST"; check "the first good one" "run=33"
+export STUB_EVENT STUB_BRANCH
+STUB_PATH=.github/workflows/branch.yml; STUB_EVENT=push; STUB_BRANCH=dev
+echo "11 false 1 1 $out" > "$STUB_LIST";                check "a build of the branch dev (merged code)" "run=11"
+STUB_BRANCH=feat/x;                                     check "a push run of a task branch" "run="
+STUB_PATH=.github/workflows/pr.yml; STUB_EVENT=pull_request; STUB_BRANCH=dev; check "a PR run from a branch named dev" "run="
+STUB_BRANCH=feat/x
 echo "11 false 1 1 $in" > "$STUB_LIST"
 STUB_FAIL=1; export STUB_FAIL;                          check "API error" "run="
 unset STUB_FAIL
