@@ -70,7 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   build:
-    name: Build and test (into ${{ github.base_ref }})
+    name: Build and test   # no expression here: GitHub does not fill it in for a skipped job
     needs: rules
     runs-on: ${{ needs.rules.outputs.run == '' && 'windows-latest' || 'ubuntu-latest' }}
     permissions: { contents: read, actions: read }
